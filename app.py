@@ -298,15 +298,18 @@ class Panel:
         if planned:
             moment_value(planned)
         excluded = str(data.get("excludeAgent") or "").strip().casefold()
+        included = str(data.get("agentContains") or "").strip().casefold()
         found, names = [], {}
         for o in self.client.orders(agent, state):
             if not planned_match(o, planned):
                 continue
-            if excluded:
+            if excluded or included:
                 key = json.dumps(o.get("agent") or o.get("agentId"), sort_keys=True)
                 if key not in names:
                     names[key] = self.client.agent_name(o).casefold()
-                if excluded in names[key]:
+                if excluded and excluded in names[key]:
+                    continue
+                if included and included not in names[key]:
                     continue
             found.append(o)
         missing, unknown = [], []
