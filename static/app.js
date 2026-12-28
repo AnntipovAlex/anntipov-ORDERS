@@ -37,7 +37,7 @@ function line(parent, text, cls='') {
 }
 function selected(){return [...$('orders').querySelectorAll('input:checked')].map(e=>e.value)}
 // Counterparty filter with a removable value and two matching modes.
-let negative=true, chipValue='Интернет-магазин', menuVersion=0, filterTimer;
+let negative=true, chipValue='', menuVersion=0, filterTimer;
 function filterValue(){return ($('filterInput').value.trim()||chipValue).trim()}
 function renderChip(){
   $('chipText').textContent=chipValue;
