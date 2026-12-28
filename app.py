@@ -1,6 +1,7 @@
 """Local MoySklad shipment preparation panel. Python 3.9+, no dependencies."""
 import argparse
 import hashlib
+import gzip
 import json
 import os
 import sqlite3
@@ -96,12 +97,15 @@ class MoySklad:
         req = urllib.request.Request(
             BASE + path,
             data=None if body is None else json.dumps(body).encode(),
-            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
-                     "Accept-Encoding": "identity"},
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json;charset=utf-8",
+                     "Accept": "application/json;charset=utf-8", "Accept-Encoding": "gzip"},
             method=method)
         try:
             with urllib.request.urlopen(req, timeout=30) as response:
-                return json.load(response)
+                raw = response.read()
+                if response.headers.get("Content-Encoding", "").lower() == "gzip":
+                    raw = gzip.decompress(raw)
+                return json.loads(raw)
         except (urllib.error.URLError, ValueError, TimeoutError) as exc:
             code = getattr(exc, "code", "сеть")
             raise AppError("Ошибка МойСклад (" + str(code) + ")") from None
