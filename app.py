@@ -74,6 +74,17 @@ def stock_decision(positions, store_present=False):
     return "достаточно"
 
 
+PRODUCTION_STATE = "production-name"
+PRODUCTION_LABEL = "В производстве"
+
+
+def with_production_state(states):
+    result = [{"id": s["id"], "name": s["name"]} for s in states]
+    if not any(s["name"].strip().casefold() == PRODUCTION_LABEL.casefold() for s in result):
+        result.append({"id": PRODUCTION_STATE, "name": PRODUCTION_LABEL})
+    return result
+
+
 class MoySklad:
     demo = False
 
@@ -115,7 +126,7 @@ class MoySklad:
         if isinstance(states, dict):
             states = states.get("rows", [])
         return {"agents": [{"id": a["id"], "name": a["name"]} for a in agents],
-                "states": [{"id": s["id"], "name": s["name"]} for s in states]}
+                "states": with_production_state(states)}
 
     @staticmethod
     def parent_id(demand):
@@ -126,7 +137,9 @@ class MoySklad:
         filters = []
         if agent:
             filters.append("agent=" + BASE + "entity/counterparty/" + identity(agent))
-        if state:
+        if state == PRODUCTION_STATE:
+            filters.append("state.name=" + PRODUCTION_LABEL)
+        elif state:
             filters.append("state=" + BASE + "entity/customerorder/metadata/states/" + identity(state))
         orders = self.rows("entity/customerorder?" + urllib.parse.urlencode({"filter": ";".join(filters), "expand": "agent"}))
         if any("demands" not in o for o in orders):
@@ -242,13 +255,14 @@ class Demo:
 
         oid = str(uuid.UUID(int=4))
         self.data[oid] = {**self.data[str(uuid.UUID(int=1))], "id": oid,
-                          "name": "Заказ 4", "agentId": "shop", "demands": []}
+                          "name": "Заказ 4", "agentId": "shop", "stateId": "state-production", "demands": []}
 
     def options(self, query):
         agents = [{"id": "agent-1", "name": "Тестовый контрагент"},
                   {"id": "shop", "name": "Интернет-магазин"}]
         return {"agents": [a for a in agents if query.casefold() in a["name"].casefold()],
-                "states": [{"id": "state-1", "name": "Готов к отгрузке"}]}
+                "states": [{"id": "state-1", "name": "Готов к отгрузке"},
+                           {"id": "state-production", "name": PRODUCTION_LABEL}]}
 
     def agent_name(self, order):
         return {"agent-1": "Тестовый контрагент", "shop": "Интернет-магазин"}[order["agentId"]]
