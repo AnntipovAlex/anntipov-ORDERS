@@ -1,0 +1,78 @@
+import unittest
+from decimal import Decimal
+from app import AppError, Demo, Panel, linked, moment_value, planned_match, stock_decision
+
+
+class PanelTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Demo()
+        self.panel = Panel(self.client, ":memory:")
+        self.addCleanup(self.panel.db.close)
+        self.ids = list(self.client.data)
+        self.moment = "2026-12-29T14:30"
+
+    def test_search_and_planned(self):
+        x = self.panel.search({"agent": "agent-1", "state": "state-1",
+                               "planned": "2026-12-29T12:00"})
+        self.assertEqual(x["total"], 3)
+        self.assertEqual(len(x["missing"]), 2)
+        self.assertEqual(self.panel.search({"planned": "2026-12-30T12:00"})["total"], 0)
+
+    def test_missing_relation_is_unknown(self):
+        with self.assertRaises(AppError):
+            linked({})
+        self.assertTrue(linked({"demands": {"meta": {"size": 1}}}))
+        self.assertFalse(linked({"demands": []}))
+
+    def test_stock_aggregates_duplicate_items(self):
+        p = {"quantity": 3, "assortment": {"meta": {"href": "x", "type": "product"}},
+             "stock": {"available": 5}}
+        self.assertEqual(stock_decision([p, p]), "дефицит")
+        self.assertNotEqual(stock_decision([p], True), "достаточно")
+        self.assertNotEqual(stock_decision([{"quantity": 1}]), "достаточно")
+
+    def test_preview_confirmation_and_creation(self):
+        preview = self.panel.preview({"ids": self.ids, "moment": self.moment})
+        self.assertEqual([r.get("action") for r in preview["rows"][:2]], ["провести", "черновик"])
+        self.assertIn("error", preview["rows"][2])
+        with self.assertRaises(AppError):
+            self.panel.execute({"preview": preview["preview"]})
+        report = self.panel.execute({"preview": preview["preview"], "confirm": True})["report"]
+        self.assertEqual([r["mode"] for r in report], ["проведена", "непроведена"])
+        self.assertTrue(self.client.data[self.ids[0]]["demands"][0]["applicable"])
+        self.assertFalse(self.client.data[self.ids[1]]["demands"][0]["applicable"])
+        with self.assertRaises(AppError):
+            self.panel.execute({"preview": preview["preview"], "confirm": True})
+
+    def test_changed_order_is_not_created(self):
+        preview = self.panel.preview({"ids": self.ids[:1], "moment": self.moment})
+        self.client.data[self.ids[0]]["positions"][0]["quantity"] = 99
+        report = self.panel.execute({"preview": preview["preview"], "confirm": True})["report"]
+        self.assertIn("error", report[0])
+        self.assertFalse(self.client.data[self.ids[0]]["demands"])
+
+    def test_existing_shipment_rechecked(self):
+        preview = self.panel.preview({"ids": self.ids[:1], "moment": self.moment})
+        self.client.data[self.ids[0]]["demands"].append({"name": "external"})
+        report = self.panel.execute({"preview": preview["preview"], "confirm": True})["report"]
+        self.assertIn("error", report[0])
+        self.assertEqual(len(self.client.data[self.ids[0]]["demands"]), 1)
+
+    def test_uncertain_write_blocks_retry(self):
+        def fail(*args):
+            raise AppError("сеть")
+        self.client.create = fail
+        preview = self.panel.preview({"ids": self.ids[:1], "moment": self.moment})
+        report = self.panel.execute({"preview": preview["preview"], "confirm": True})["report"]
+        self.assertIn("неизвестен", report[0]["error"])
+        preview = self.panel.preview({"ids": self.ids[:1], "moment": self.moment})
+        report = self.panel.execute({"preview": preview["preview"], "confirm": True})["report"]
+        self.assertIn("Предыдущая попытка", report[0]["error"])
+
+    def test_invalid_date(self):
+        with self.assertRaises(AppError):
+            moment_value("2026-02-31T12:00")
+
+
+if __name__ == "__main__":
+    unittest.main()
