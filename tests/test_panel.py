@@ -97,6 +97,22 @@ class PanelTests(unittest.TestCase):
             moment_value("2026-02-31T12:00")
 
 class AdapterTests(unittest.TestCase):
+    def test_optional_order_links_do_not_scan_all_demands(self):
+        from app import MoySklad
+        c = MoySklad()
+        calls = []
+        def rows(path):
+            calls.append(path)
+            return [{"id": "a", "shippedSum": 0}, {"id": "b", "shippedSum": 50},
+                    {"id": "c", "demands": [{"meta": {"href": "d"}}]}]
+        c.rows = rows
+        orders = c.orders("", "", "2026-12-29")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("deliveryPlannedMoment", calls[0])
+        self.assertFalse(linked(orders[0]))
+        self.assertTrue(linked(orders[1]))
+        self.assertTrue(linked(orders[2]))
+
     def test_gzip_response(self):
         import gzip
         import os
