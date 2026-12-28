@@ -73,6 +73,48 @@ class PanelTests(unittest.TestCase):
         with self.assertRaises(AppError):
             moment_value("2026-02-31T12:00")
 
+class AdapterTests(unittest.TestCase):
+    def test_state_metadata_variants(self):
+        from app import MoySklad
+        c = MoySklad()
+        c.request = lambda path: {"rows": []} if "counterparty" in path else {"states": {"rows": [{"id": "s", "name": "S"}]}}
+        self.assertEqual(c.options("")["states"][0]["id"], "s")
+
+    def test_template_requires_positions(self):
+        from app import MoySklad
+        c = MoySklad()
+        calls = []
+        c.request = lambda *args: calls.append(args) or {}
+        with self.assertRaises(AppError):
+            c.create({"meta": {"href": "order"}}, "2026-12-29 12:00:00.000", True)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][2], "PUT")
+
+    def test_unknown_store_does_not_use_global_stock(self):
+        from app import MoySklad
+        c = MoySklad()
+        c.rows = lambda path: []
+        positions = [{"quantity": 1, "stock": {"available": 100},
+                      "assortment": {"meta": {"href": "x", "type": "product"}}}]
+        result = c.stock_positions({"store": {"meta": {"href": "missing"}}}, positions)
+        self.assertNotEqual(stock_decision(result), "достаточно")
+
+    def test_template_creation_preserves_business_fields(self):
+        from app import MoySklad
+        c = MoySklad()
+        calls = []
+        def request(path, body, method):
+            calls.append((path, body, method))
+            if method == "PUT":
+                return {"positions": {"rows": [{"quantity": 2, "price": 100,
+                        "discount": 5, "assortment": {"meta": {"href": "product"}}}]}}
+            return {"name": "shipment"}
+        c.request = request
+        c.create({"meta": {"href": "order"}}, "2026-12-29 12:00:00.000", False)
+        self.assertEqual(calls[1][0], "entity/demand")
+        self.assertFalse(calls[1][1]["applicable"])
+        self.assertEqual(calls[1][1]["positions"][0]["discount"], 5)
+
 
 if __name__ == "__main__":
     unittest.main()
