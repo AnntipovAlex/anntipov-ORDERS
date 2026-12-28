@@ -10,3 +10,20 @@ button{background:#1765ad;color:white;border:0;font-weight:650;cursor:pointer;ma
 button:disabled{opacity:.45;cursor:default}.hint{color:#53677a;font-size:.9rem}.badge{display:inline-block;background:#dcecff;color:#164e80;border-radius:20px;padding:4px 12px;font-size:.85rem;font-weight:650}
 .row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #e1e8ef}.row input{width:18px;height:18px}.row span{flex:1}
 .warn,#error{color:#9a3b18}#error{white-space:pre-wrap} .good{color:#146b4a}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #78b9fa}
+
+.agent-filter{position:relative;background:#d8eaf5;border:1px solid #bdd6e6;border-radius:8px;padding:10px 12px;min-width:0}
+.filter-label{display:flex;align-items:center;gap:7px;margin-bottom:5px;font-weight:600}
+.filter-label small{font-size:.72rem;color:#486779;font-weight:500;margin-left:auto}
+.operator,.chip button,.arrow{padding:0;margin:0;display:inline-flex;align-items:center;justify-content:center;line-height:1;cursor:pointer}
+.operator{width:20px;height:20px;border-radius:50%;background:#151b20;color:white;font-size:19px}
+.operator.positive{background:transparent;color:#53677a;font-size:27px}
+.chip-field{display:flex;align-items:center;gap:4px;min-height:38px;background:white;border:1px solid #aebfc9;border-radius:3px;padding:3px 5px}
+.chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;background:#e2f1fa;border:2px solid #bedef0;border-radius:18px;color:#126da5;padding:1px 6px 1px 9px;white-space:nowrap;line-height:1.35}
+.chip[hidden]{display:none}.chip button{color:#1977a9;background:none;font-size:22px;font-weight:700}
+.chip-field input{width:0;min-width:28px;flex:1;padding:3px;border:0;background:transparent;outline:none}
+.chip-field:focus-within{outline:2px solid #78b9fa}
+.arrow{background:transparent;color:#687b88;font-size:19px;padding:3px 5px;margin-left:auto}
+.filter-menu{position:absolute;z-index:5;left:12px;right:12px;top:calc(100% - 8px);background:white;border:1px solid #b8c8d6;border-radius:6px;box-shadow:0 6px 16px #20304425;max-height:210px;overflow:auto}
+.filter-menu button{display:block;width:100%;text-align:left;background:white;color:#203044;margin:0;padding:8px 10px;border-radius:0;font-weight:500}
+.filter-menu button:hover,.filter-menu button:focus{background:#e1eff9}
+.exact{margin-top:12px;color:#53677a;font-size:.9rem}.exact summary{cursor:pointer}.exact .grid{margin-top:8px}
