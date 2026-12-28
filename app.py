@@ -128,7 +128,7 @@ class MoySklad:
             filters.append("agent=" + BASE + "entity/counterparty/" + identity(agent))
         if state:
             filters.append("state=" + BASE + "entity/customerorder/metadata/states/" + identity(state))
-        orders = self.rows("entity/customerorder?" + urllib.parse.urlencode({"filter": ";".join(filters)}))
+        orders = self.rows("entity/customerorder?" + urllib.parse.urlencode({"filter": ";".join(filters), "expand": "agent"}))
         if any("demands" not in o for o in orders):
             # Some responses omit empty relation arrays. Resolve links from demands.
             parents = {self.parent_id(d) for d in self.rows("entity/demand")}
@@ -136,6 +136,16 @@ class MoySklad:
                 if "demands" not in o:
                     o["demands"] = [{"linked": True}] if o["id"] in parents else []
         return orders
+
+    def agent_name(self, order):
+        agent = order.get("agent") or {}
+        if isinstance(agent.get("name"), str):
+            return agent["name"]
+        href = agent.get("meta", {}).get("href", "")
+        if not href:
+            raise AppError("Не удалось определить контрагента заказа")
+        aid = identity(urllib.parse.urlsplit(href).path.rstrip("/").split("/")[-1])
+        return self.request("entity/counterparty/" + aid)["name"]
 
     def order(self, oid):
         oid = identity(oid)
@@ -230,9 +240,18 @@ class Demo:
                 "positions": [{"quantity": qty, "assortment": {"meta": {"href": "demo:" + str(n), "type": "product"}},
                                "stock": {"available": stock}}]}
 
+        oid = str(uuid.UUID(int=4))
+        self.data[oid] = {**self.data[str(uuid.UUID(int=1))], "id": oid,
+                          "name": "Заказ 4", "agentId": "shop", "demands": []}
+
     def options(self, query):
-        return {"agents": [{"id": "agent-1", "name": "Тестовый контрагент"}] if query.lower() in "тестовый контрагент" else [],
+        agents = [{"id": "agent-1", "name": "Тестовый контрагент"},
+                  {"id": "shop", "name": "Интернет-магазин"}]
+        return {"agents": [a for a in agents if query.casefold() in a["name"].casefold()],
                 "states": [{"id": "state-1", "name": "Готов к отгрузке"}]}
+
+    def agent_name(self, order):
+        return {"agent-1": "Тестовый контрагент", "shop": "Интернет-магазин"}[order["agentId"]]
 
     def orders(self, agent, state):
         return [o for o in self.data.values() if (not agent or o["agentId"] == agent) and (not state or o["stateId"] == state)]
@@ -278,7 +297,18 @@ class Panel:
         agent, state, planned = data.get("agent", ""), data.get("state", ""), data.get("planned", "")
         if planned:
             moment_value(planned)
-        found = [o for o in self.client.orders(agent, state) if planned_match(o, planned)]
+        excluded = str(data.get("excludeAgent") or "").strip().casefold()
+        found, names = [], {}
+        for o in self.client.orders(agent, state):
+            if not planned_match(o, planned):
+                continue
+            if excluded:
+                key = json.dumps(o.get("agent") or o.get("agentId"), sort_keys=True)
+                if key not in names:
+                    names[key] = self.client.agent_name(o).casefold()
+                if excluded in names[key]:
+                    continue
+            found.append(o)
         missing, unknown = [], []
         for o in found:
             try:
