@@ -8,9 +8,10 @@
 <section><h2>1. Параметры поиска</h2><div class="grid">
 <label>Поиск контрагента<input id="query" placeholder="Название контрагента"></label>
 <label>Контрагент<select id="agent"><option value="">Все контрагенты</option></select></label>
+<label>Контрагент не содержит<input id="excludeAgent" value="Интернет-магазин" placeholder="Например, Интернет-магазин"></label>
 <label>Статус заказа<select id="state"><option value="">Все статусы</option></select></label>
 <label>Плановая дата и время<input id="planned" type="datetime-local"></label>
-</div><p class="hint">Плановая дата необязательна. При заполнении поиск учитывает точную минуту.</p>
+</div><p class="hint">Поле исключения можно очистить, чтобы искать по всем контрагентам. Плановая дата необязательна. При заполнении поиск учитывает точную минуту.</p>
 <button id="search">Найти заказы</button></section>
 <section><h2>2. Заказы без отгрузок</h2><p id="count" class="hint">Выполните поиск.</p>
 <div id="orders"></div></section>
