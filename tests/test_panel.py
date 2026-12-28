@@ -30,6 +30,13 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(included["missing"][0]["name"], "Заказ 4")
         self.assertNotIn("Заказ 4", [o["name"] for o in filtered["missing"]])
 
+    def test_production_status(self):
+        states = self.client.options("")["states"]
+        state = next(s["id"] for s in states if s["name"] == "В производстве")
+        result = self.panel.search({"state": state})
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["missing"][0]["name"], "Заказ 4")
+
     def test_missing_relation_is_unknown(self):
         with self.assertRaises(AppError):
             linked({})
@@ -91,6 +98,11 @@ class AdapterTests(unittest.TestCase):
         c = MoySklad()
         c.request = lambda path: {"rows": []} if "counterparty" in path else {"states": {"rows": [{"id": "s", "name": "S"}]}}
         self.assertEqual(c.options("")["states"][0]["id"], "s")
+
+    def test_production_state_is_not_duplicated(self):
+        from app import with_production_state, PRODUCTION_STATE
+        self.assertEqual(with_production_state([])[0]["id"], PRODUCTION_STATE)
+        self.assertEqual(len(with_production_state([{"id": "real", "name": "В производстве"}])), 1)
 
     def test_template_requires_positions(self):
         from app import MoySklad
