@@ -138,8 +138,17 @@ class MoySklad:
         href = (demand.get("customerOrder") or {}).get("meta", {}).get("href", "")
         return urllib.parse.urlsplit(href).path.rstrip("/").split("/")[-1] if href else None
 
-    def orders(self, agent, state):
+    def orders(self, agent, state, planned=""):
         filters = []
+        if planned:
+            day = planned[:10]
+            if len(planned) == 10:
+                filters.extend(["deliveryPlannedMoment>=" + day + " 00:00:00",
+                                "deliveryPlannedMoment<=" + day + " 23:59:59.999"])
+            else:
+                minute = planned.replace("T", " ")
+                filters.extend(["deliveryPlannedMoment>=" + minute + ":00",
+                                "deliveryPlannedMoment<=" + minute + ":59.999"])
         if agent:
             filters.append("agent=" + BASE + "entity/counterparty/" + identity(agent))
         if state == PRODUCTION_STATE:
@@ -272,7 +281,7 @@ class Demo:
     def agent_name(self, order):
         return {"agent-1": "Тестовый контрагент", "shop": "Интернет-магазин"}[order["agentId"]]
 
-    def orders(self, agent, state):
+    def orders(self, agent, state, planned=""):
         return [o for o in self.data.values() if (not agent or o["agentId"] == agent) and (not state or o["stateId"] == state)]
 
     def order(self, oid):
@@ -287,7 +296,10 @@ class Demo:
 
 
 def planned_match(order, planned):
-    return not planned or str(order.get("deliveryPlannedMoment") or "").replace(" ", "T")[:16] == planned
+    if not planned:
+        return True
+    value = str(order.get("deliveryPlannedMoment") or "").replace(" ", "T")
+    return value[:len(planned)] == planned
 
 
 def fingerprint(order, positions):
@@ -316,11 +328,17 @@ class Panel:
     def search(self, data):
         agent, state, planned = data.get("agent", ""), data.get("state", ""), data.get("planned", "")
         if planned:
-            moment_value(planned)
+            if len(planned) == 10:
+                try:
+                    datetime.strptime(planned, "%Y-%m-%d")
+                except ValueError:
+                    raise AppError("Некорректная плановая дата") from None
+            else:
+                moment_value(planned)
         excluded = str(data.get("excludeAgent") or "").strip().casefold()
         included = str(data.get("agentContains") or "").strip().casefold()
         found, names = [], {}
-        for o in self.client.orders(agent, state):
+        for o in self.client.orders(agent, state, planned):
             if not planned_match(o, planned):
                 continue
             if excluded or included:
