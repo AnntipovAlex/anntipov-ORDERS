@@ -133,7 +133,7 @@ $('execute').onclick=async()=>{
 
 // Calendar controls write the same local-minute values used by the search API.
 function calendarControl(root) {
-  const source=root.querySelector('input'), title=root.dataset.dateLabel;
+  const source=root.querySelector('input'), title=root.dataset.dateLabel, dateOnly=source.type==='date';
   const trigger=document.createElement('button');trigger.type='button';trigger.className='date-trigger';
   trigger.setAttribute('aria-label',title);trigger.setAttribute('aria-expanded','false');
   const display=document.createElement('span'), icon=document.createElement('span');
@@ -147,7 +147,7 @@ function calendarControl(root) {
   let view, draft, hours, minutes;
   function refreshDisplay(){
     const value=source.value;
-    display.textContent=value?value.slice(0,10).split('-').reverse().join('.')+' '+value.slice(11,16):'Выберите дату и время';
+    display.textContent=value?value.slice(0,10).split('-').reverse().join('.')+(dateOnly?'':' '+value.slice(11,16)):(dateOnly?'Выберите дату':'Выберите дату и время');
     trigger.classList.toggle('empty',!value);
   }
   function button(text,cls,action,label){
@@ -190,6 +190,7 @@ function calendarControl(root) {
       b.setAttribute('aria-pressed',String(key===draft));grid.append(b);
     }
     popup.append(grid);
+    if(!dateOnly){
     const time=document.createElement('div');time.className='calendar-time';
     const timeLabel=document.createElement('span');timeLabel.textContent='Время';time.append(timeLabel);
     function number(value,max,label,change){
@@ -201,12 +202,13 @@ function calendarControl(root) {
     }
     time.append(number(hours,23,'Часы',v=>hours=v),document.createTextNode(':'),
       number(minutes,59,'Минуты',v=>minutes=v));popup.append(time);
+    }
     const footer=document.createElement('div');footer.className='calendar-footer';
     if(!source.required)footer.append(button('Очистить','calendar-secondary',()=>commit('')));
     footer.append(button('Применить','calendar-apply',()=>{
       hours=Math.max(0,Math.min(23,Math.trunc(hours||0)));
       minutes=Math.max(0,Math.min(59,Math.trunc(minutes||0)));
-      commit(draft+'T'+pad(hours)+':'+pad(minutes));
+      commit(dateOnly?draft:draft+'T'+pad(hours)+':'+pad(minutes));
     }));popup.append(footer);
   }
   trigger.onclick=()=>{
