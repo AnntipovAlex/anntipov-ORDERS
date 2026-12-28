@@ -130,3 +130,96 @@ $('execute').onclick=async()=>{
   }catch(e){error(e);$('report').textContent='Результат неизвестен. Проверьте документы перед повтором.'}
   clearSearch();
 };
+
+// Calendar controls write the same local-minute values used by the search API.
+function calendarControl(root) {
+  const source=root.querySelector('input'), title=root.dataset.dateLabel;
+  const trigger=document.createElement('button');trigger.type='button';trigger.className='date-trigger';
+  trigger.setAttribute('aria-label',title);trigger.setAttribute('aria-expanded','false');
+  const display=document.createElement('span'), icon=document.createElement('span');
+  icon.className='date-icon';icon.textContent='▦';icon.setAttribute('aria-hidden','true');
+  trigger.append(display,icon);root.append(trigger);
+  const popup=document.createElement('div');popup.className='calendar-popup';popup.hidden=true;
+  popup.setAttribute('role','dialog');popup.setAttribute('aria-label',title);root.append(popup);
+  const pad=n=>String(n).padStart(2,'0');
+  const dateKey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  const today=new Date();
+  let view, draft, hours, minutes;
+  function refreshDisplay(){
+    const value=source.value;
+    display.textContent=value?value.slice(0,10).split('-').reverse().join('.')+' '+value.slice(11,16):'Выберите дату и время';
+    trigger.classList.toggle('empty',!value);
+  }
+  function button(text,cls,action,label){
+    const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=text;
+    if(label)b.setAttribute('aria-label',label);
+    b.onclick=action;return b;
+  }
+  function close(focus=false){
+    popup.hidden=true;trigger.setAttribute('aria-expanded','false');
+    if(focus)trigger.focus();
+  }
+  function commit(value){
+    source.value=value;source.dispatchEvent(new Event('change',{bubbles:true}));
+    refreshDisplay();close(true);
+  }
+  function draw(){
+    popup.replaceChildren();
+    const head=document.createElement('div');head.className='calendar-head';
+    const month=document.createElement('strong');
+    const name=new Intl.DateTimeFormat('ru-RU',{month:'long'}).format(view);
+    month.textContent=name.charAt(0).toUpperCase()+name.slice(1)+' '+view.getFullYear();
+    const move=n=>{view=new Date(view.getFullYear(),view.getMonth()+n,1);draw()};
+    head.append(button('‹','calendar-nav',()=>move(-1),'Предыдущий месяц'),month,
+      button('›','calendar-nav',()=>move(1),'Следующий месяц'));popup.append(head);
+    const grid=document.createElement('div');grid.className='calendar-grid';
+    for(const day of ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']){
+      const el=document.createElement('span');el.className='weekday';el.textContent=day;grid.append(el);
+    }
+    const first=new Date(view.getFullYear(),view.getMonth(),1);
+    const offset=(first.getDay()+6)%7;
+    for(let i=0;i<42;i++){
+      const d=new Date(first.getFullYear(),first.getMonth(),1-offset+i), key=dateKey(d);
+      const b=button(String(d.getDate()),'calendar-day',()=>{
+        draft=key;
+        if(d.getMonth()!==view.getMonth())view=new Date(d.getFullYear(),d.getMonth(),1);
+        draw();
+      },key.split('-').reverse().join('.'));
+      if(d.getMonth()!==view.getMonth())b.classList.add('other-month');
+      if(key===dateKey(today))b.classList.add('today');
+      b.setAttribute('aria-pressed',String(key===draft));grid.append(b);
+    }
+    popup.append(grid);
+    const time=document.createElement('div');time.className='calendar-time';
+    const timeLabel=document.createElement('span');timeLabel.textContent='Время';time.append(timeLabel);
+    function number(value,max,label,change){
+      const n=document.createElement('input');n.type='number';n.min='0';n.max=String(max);n.step='1';
+      n.value=pad(value);n.setAttribute('aria-label',label);
+      n.oninput=()=>change(n.value===''?0:Number(n.value));
+      n.onblur=()=>{const v=Math.max(0,Math.min(max,Math.trunc(Number(n.value)||0)));change(v);n.value=pad(v)};
+      return n;
+    }
+    time.append(number(hours,23,'Часы',v=>hours=v),document.createTextNode(':'),
+      number(minutes,59,'Минуты',v=>minutes=v));popup.append(time);
+    const footer=document.createElement('div');footer.className='calendar-footer';
+    if(!source.required)footer.append(button('Очистить','calendar-secondary',()=>commit('')));
+    footer.append(button('Применить','calendar-apply',()=>{
+      hours=Math.max(0,Math.min(23,Math.trunc(hours||0)));
+      minutes=Math.max(0,Math.min(59,Math.trunc(minutes||0)));
+      commit(draft+'T'+pad(hours)+':'+pad(minutes));
+    }));popup.append(footer);
+  }
+  trigger.onclick=()=>{
+    if(!popup.hidden){close();return}
+    document.querySelectorAll('.calendar-popup:not([hidden])').forEach(p=>p.dispatchEvent(new Event('calendarclose')));
+    const value=source.value, initial=value||dateKey(today)+'T'+pad(today.getHours())+':'+pad(today.getMinutes());
+    draft=initial.slice(0,10);hours=Number(initial.slice(11,13));minutes=Number(initial.slice(14,16));
+    const [y,m]=draft.split('-').map(Number);view=new Date(y,m-1,1);
+    draw();popup.hidden=false;trigger.setAttribute('aria-expanded','true');
+  };
+  popup.addEventListener('calendarclose',()=>close());
+  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!popup.hidden){e.preventDefault();close(true)}});
+  document.addEventListener('click',e=>{if(!e.composedPath().includes(root))close()});
+  source.addEventListener('change',refreshDisplay);refreshDisplay();
+}
+document.querySelectorAll('.date-control').forEach(calendarControl);
