@@ -93,6 +93,20 @@ class PanelTests(unittest.TestCase):
             moment_value("2026-02-31T12:00")
 
 class AdapterTests(unittest.TestCase):
+    def test_gzip_response(self):
+        import gzip
+        import os
+        from unittest.mock import patch, MagicMock
+        from app import MoySklad
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.headers = {"Content-Encoding": "gzip"}
+        response.read.return_value = gzip.compress(b'{"rows":[]}')
+        with patch.dict(os.environ, {"MS_TOKEN": "test"}), patch("urllib.request.urlopen", return_value=response) as call:
+            self.assertEqual(MoySklad().request("entity/customerorder"), {"rows": []})
+        request = call.call_args.args[0]
+        self.assertEqual(request.get_header("Accept-encoding"), "gzip")
+
     def test_state_metadata_variants(self):
         from app import MoySklad
         c = MoySklad()
