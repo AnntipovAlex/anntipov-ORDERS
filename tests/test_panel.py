@@ -8,7 +8,7 @@ class PanelTests(unittest.TestCase):
         self.client = Demo()
         self.panel = Panel(self.client, ":memory:")
         self.addCleanup(self.panel.db.close)
-        self.ids = list(self.client.data)
+        self.ids = list(self.client.data)[:3]
         self.moment = "2026-12-29T14:30"
 
     def test_search_and_planned(self):
@@ -17,6 +17,15 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(x["total"], 3)
         self.assertEqual(len(x["missing"]), 2)
         self.assertEqual(self.panel.search({"planned": "2026-12-30T12:00"})["total"], 0)
+
+    def test_exclude_agent_substring(self):
+        all_orders = self.panel.search({})
+        filtered = self.panel.search({"excludeAgent": "  ИНТЕРНЕТ-МАГАЗИН  "})
+        partial = self.panel.search({"excludeAgent": "магазин"})
+        self.assertEqual(all_orders["total"], 4)
+        self.assertEqual(filtered["total"], 3)
+        self.assertEqual(partial["total"], 3)
+        self.assertNotIn("Заказ 4", [o["name"] for o in filtered["missing"]])
 
     def test_missing_relation_is_unknown(self):
         with self.assertRaises(AppError):
