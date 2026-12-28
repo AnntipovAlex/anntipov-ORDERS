@@ -156,13 +156,17 @@ class MoySklad:
         elif state:
             filters.append("state=" + BASE + "entity/customerorder/metadata/states/" + identity(state))
         orders = self.rows("entity/customerorder?" + urllib.parse.urlencode({"filter": ";".join(filters), "expand": "agent"}))
-        if any("demands" not in o for o in orders):
-            # Some responses omit empty relation arrays. Resolve links from demands.
-            parents = {self.parent_id(d) for d in self.rows("entity/demand")}
-            for o in orders:
-                if "demands" not in o:
-                    o["demands"] = [{"linked": True}] if o["id"] in parents else []
+        for order in orders:
+            self.normalize_links(order)
         return orders
+
+    @staticmethod
+    def normalize_links(order):
+        # The API omits empty optional relation arrays. A positive shipped sum
+        # is also sufficient to exclude an order if the relation is omitted.
+        if "demands" not in order:
+            order["demands"] = [{"linked": True}] if (order.get("shippedSum") or 0) > 0 else []
+        return order
 
     def agent_name(self, order):
         agent = order.get("agent") or {}
@@ -178,10 +182,11 @@ class MoySklad:
         oid = identity(oid)
         order = self.request("entity/customerorder/" + oid + "?fields=stock&expand=positions")
         if "demands" not in order:
+            # Before preview/write, verify omitted links against demand documents.
             query = urllib.parse.urlencode({"filter": "customerOrder=" + BASE + "entity/customerorder/" + oid})
             demands = self.rows("entity/demand?" + query)
             order["demands"] = [d for d in demands if self.parent_id(d) == oid]
-        return order
+        return self.normalize_links(order)
 
     def positions(self, oid):
         return self.rows("entity/customerorder/" + identity(oid) + "/positions?fields=stock")
