@@ -17,6 +17,10 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(x["total"], 3)
         self.assertEqual(len(x["missing"]), 2)
         self.assertEqual(self.panel.search({"planned": "2026-12-30T12:00"})["total"], 0)
+        self.assertEqual(self.panel.search({"planned": "2026-12-29"})["total"], 4)
+        self.assertEqual(self.panel.search({"planned": "2026-12-30"})["total"], 0)
+        with self.assertRaises(AppError):
+            self.panel.search({"planned": "2026-02-31"})
 
     def test_exclude_agent_substring(self):
         all_orders = self.panel.search({})
