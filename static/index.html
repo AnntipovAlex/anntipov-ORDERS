@@ -6,12 +6,19 @@
 <p>Найдите заказы без отгрузок, проверьте остатки и подтвердите создание документов.</p>
 <div id="mode" class="badge">Подключение…</div></header>
 <section><h2>1. Параметры поиска</h2><div class="grid">
-<label>Поиск контрагента<input id="query" placeholder="Название контрагента"></label>
-<label>Контрагент<select id="agent"><option value="">Все контрагенты</option></select></label>
-<label>Контрагент не содержит<input id="excludeAgent" value="Интернет-магазин" placeholder="Например, Интернет-магазин"></label>
+<div class="agent-filter" id="agentFilter">
+<div class="filter-label"><button type="button" id="operator" class="operator" aria-label="Не содержит. Переключить режим" title="Не содержит">×</button><span>Контрагент</span><small id="operatorText">Не содержит</small></div>
+<div class="chip-field"><span id="agentChip" class="chip"><span id="chipText">Интернет-магазин</span><button type="button" id="removeChip" aria-label="Удалить значение">×</button></span>
+<input id="filterInput" aria-label="Название или часть названия контрагента" placeholder="Введите название" autocomplete="off">
+<button type="button" id="filterOpen" class="arrow" aria-label="Показать контрагентов" aria-expanded="false">▾</button></div>
+<div id="filterMenu" class="filter-menu" hidden></div></div>
 <label>Статус заказа<select id="state"><option value="">Все статусы</option></select></label>
 <label>Плановая дата и время<input id="planned" type="datetime-local"></label>
-</div><p class="hint">Поле исключения можно очистить, чтобы искать по всем контрагентам. Плановая дата необязательна. При заполнении поиск учитывает точную минуту.</p>
+</div>
+<details class="exact"><summary>Выбор точного контрагента</summary><div class="grid">
+<label>Поиск контрагента<input id="query" placeholder="Название контрагента"></label>
+<label>Контрагент<select id="agent"><option value="">Все контрагенты</option></select></label>
+</div></details><p class="hint">Нажмите значок рядом с «Контрагент», чтобы переключить «Содержит» и «Не содержит». Плановая дата необязательна. При заполнении поиск учитывает точную минуту.</p>
 <button id="search">Найти заказы</button></section>
 <section><h2>2. Заказы без отгрузок</h2><p id="count" class="hint">Выполните поиск.</p>
 <div id="orders"></div></section>
