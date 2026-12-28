@@ -166,3 +166,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .calendar-footer button { margin: 0; min-height: 34px; padding: 6px 10px; font-size: .85rem }
 .calendar-secondary:hover:not(:disabled) { color: var(--accent) }
 .grid .date-control .calendar-popup { left: auto; right: 0 }
+
+/* Center the cross geometrically within the circular operator. */
+.operator:not(.positive) {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 0;
+}
+.operator:not(.positive)::before, .operator:not(.positive)::after {
+  content: ""; position: absolute; top: 50%; left: 50%;
+  width: 10px; height: 2px; border-radius: 1px; background: currentColor;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.operator:not(.positive)::after { transform: translate(-50%, -50%) rotate(-45deg) }
