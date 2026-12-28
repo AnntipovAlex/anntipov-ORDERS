@@ -4,6 +4,7 @@ import hashlib
 import gzip
 import json
 import os
+import sys
 import sqlite3
 import time
 import threading
@@ -12,6 +13,8 @@ import urllib.parse
 import urllib.request
 import uuid
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +28,27 @@ class AppError(Exception):
     pass
 
 
+@contextmanager
+def timed(label):
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        if os.environ.get("MS_TIMINGS") == "1":
+            print(f"[timing] {label}: {time.monotonic() - start:.3f}s", file=sys.stderr, flush=True)
+
+
+def endpoint_label(path):
+    # Never log query strings, identifiers, credentials or response bodies.
+    parts = urllib.parse.urlsplit(path).path.split("/")
+    if parts[0] == "entity" and len(parts) >= 2:
+        suffix = "/positions" if len(parts) > 3 and parts[3] == "positions" else ""
+        return "entity/" + parts[1] + suffix
+    if parts[:3] == ["report", "stock", "bystore"]:
+        return "report/stock/bystore"
+    return "other"
+
+
 def identity(value):
     return str(uuid.UUID(str(value)))
 
@@ -35,16 +59,21 @@ def ref(value):
 
 def linked(order):
     """Treat missing or unrecognised relation data as unknown."""
+    if (order.get("shippedSum") or 0) > 0:
+        return True
     if "demands" not in order:
         raise AppError("API не вернул связи отгрузок")
     value = order["demands"]
     if isinstance(value, list):
         return bool(value)
     if isinstance(value, dict):
+        size = (value.get("meta") or {}).get("size")
+        if isinstance(size, int) and size > 0:
+            return True
         if isinstance(value.get("rows"), list):
             return bool(value["rows"])
-        if isinstance(value.get("meta"), dict) and isinstance(value["meta"].get("size"), int):
-            return value["meta"]["size"] > 0
+        if size == 0:
+            return False
     raise AppError("Не удалось определить наличие отгрузок")
 
 
@@ -101,7 +130,7 @@ class MoySklad:
                      "Accept": "application/json;charset=utf-8", "Accept-Encoding": "gzip"},
             method=method)
         try:
-            with urllib.request.urlopen(req, timeout=30) as response:
+            with timed((method or ("POST" if body is not None else "GET")) + " " + endpoint_label(path)), urllib.request.urlopen(req, timeout=30) as response:
                 raw = response.read()
                 if response.headers.get("Content-Encoding", "").lower() == "gzip":
                     raw = gzip.decompress(raw)
@@ -112,15 +141,19 @@ class MoySklad:
 
     def rows(self, path):
         result = []
+        # Demand lists do not use expand or fields. Other endpoints need limit <= 100.
+        limit = 500 if path.startswith("entity/demand?") else 100
         while True:
             sep = "&" if "?" in path else "?"
-            page = self.request(path + sep + urllib.parse.urlencode({"limit": 100, "offset": len(result)}))
+            page = self.request(path + sep + urllib.parse.urlencode({"limit": limit, "offset": len(result)}))
             rows = page.get("rows")
             if not isinstance(rows, list):
                 raise AppError("Некорректный список API")
             result.extend(rows)
             size = page.get("meta", {}).get("size")
-            if not rows or (isinstance(size, int) and len(result) >= size) or (size is None and len(rows) < 100):
+            if isinstance(size, int) and len(result) < size and not rows:
+                raise AppError("API вернул неполную выборку. Повторите проверку")
+            if not rows or (isinstance(size, int) and len(result) >= size) or (size is None and len(rows) < limit):
                 return result
             if len(result) >= 10000:
                 raise AppError("Слишком много записей. Уточните фильтры")
@@ -178,20 +211,56 @@ class MoySklad:
         aid = identity(urllib.parse.urlsplit(href).path.rstrip("/").split("/")[-1])
         return self.request("entity/counterparty/" + aid)["name"]
 
-    def order(self, oid):
+    def order(self, oid, cache=None):
         oid = identity(oid)
-        order = self.request("entity/customerorder/" + oid + "?fields=stock&expand=positions")
-        if "demands" not in order:
-            # Before preview/write, verify omitted links against demand documents.
-            query = urllib.parse.urlencode({"filter": "customerOrder=" + BASE + "entity/customerorder/" + oid})
+        # Positions and stock are loaded separately with pagination.
+        order = self.request("entity/customerorder/" + oid)
+        if "demands" in order or (order.get("shippedSum") or 0) > 0:
+            return self.normalize_links(order)
+
+        # A link can only be made after the order exists. Check demand updates
+        # (including links added to old drafts), never the business document date.
+        agent = (order.get("agent") or {}).get("meta", {}).get("href", "")
+        prefix = BASE + "entity/counterparty/"
+        try:
+            if not agent.startswith(prefix):
+                raise ValueError
+            agent = prefix + identity(agent[len(prefix):].rstrip("/"))
+        except (AttributeError, ValueError):
+            raise AppError("Не удалось определить контрагента для проверки дублей") from None
+        try:
+            created = datetime.fromisoformat(order["created"])
+            since = created.date().isoformat() + " 00:00:00"
+        except (KeyError, ValueError, TypeError):
+            since = ""  # Fall back to the full history if the timestamp is unavailable.
+
+        key = ("demands", agent)
+        previous = cache.get(key) if cache is not None else None
+        if previous is not None and previous[0] <= since:
+            linked_orders = previous[1]
+        else:
+            filters = ["agent=" + agent]
+            if since:
+                filters.append("updated>=" + since)
+            # Extend a preview's coverage only over the previously unseen days.
+            if previous is not None:
+                filters.append("updated<" + previous[0])
+            query = urllib.parse.urlencode({"filter": ";".join(filters)})
             demands = self.rows("entity/demand?" + query)
-            order["demands"] = [d for d in demands if self.parent_id(d) == oid]
-        return self.normalize_links(order)
+            linked_orders = previous[1] if previous is not None else set()
+            for demand in demands:
+                parent = self.parent_id(demand)
+                if parent:
+                    linked_orders.add(parent)
+            if cache is not None:
+                cache[key] = (since, linked_orders)
+        order["demands"] = [{"linked": True}] if oid in linked_orders else []
+        return order
 
     def positions(self, oid):
         return self.rows("entity/customerorder/" + identity(oid) + "/positions?fields=stock")
 
-    def stock_positions(self, order, positions):
+    def stock_positions(self, order, positions, cache=None):
         # The stock report supplies per-store quantities. If the report cannot
         # identify the store or product unambiguously, leave stock unknown.
         clean = [{k: v for k, v in p.items() if k != "stock"} for p in positions]
@@ -199,7 +268,13 @@ class MoySklad:
         if not store:
             return clean
         try:
-            stores = self.rows("entity/store")
+            store_key = ("stores",)
+            if cache is not None and store_key in cache:
+                stores = cache[store_key]
+            else:
+                stores = self.rows("entity/store")
+                if cache is not None:
+                    cache[store_key] = stores
             matches = [s for s in stores if s.get("meta", {}).get("href") == store]
             if len(matches) != 1:
                 return clean
@@ -208,7 +283,38 @@ class MoySklad:
                 return clean
         except AppError:
             return clean
-        cache = {}
+        balances = {} if cache is None else cache
+        # Fetch distinct products concurrently, with a small bound below the
+        # API's per-user concurrency limit. The enclosing panel serializes jobs.
+        products = {}
+        for p in positions:
+            a = p.get("assortment", {}).get("meta", {})
+            href, kind = a.get("href"), a.get("type")
+            if href and kind in ("product", "variant") and ("stock", href) not in balances:
+                products[href] = kind
+
+        def fetch_balance(product):
+            href, kind = product
+            result = {}
+            try:
+                query = urllib.parse.urlencode({"filter": kind + "=" + href})
+                for row in self.rows("report/stock/bystore?" + query):
+                    rh = row.get("meta", {}).get("href", "")
+                    if urllib.parse.urlsplit(rh).path != urllib.parse.urlsplit(href).path:
+                        continue
+                    for balance in row.get("stockByStore", []):
+                        store_name = balance.get("name")
+                        stock, reserve = balance.get("stock"), balance.get("reserve")
+                        if store_name and isinstance(stock, (int, float)) and isinstance(reserve, (int, float)):
+                            result[store_name] = stock - reserve
+            except AppError:
+                return {}  # Unknown stock must never permit posting.
+            return result
+
+        if products:
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                for href, result in zip(products, pool.map(fetch_balance, products.items())):
+                    balances[("stock", href)] = result
         enriched = []
         for p in positions:
             item = dict(p)
@@ -216,24 +322,9 @@ class MoySklad:
             item.pop("stock", None)  # Global stock is not a store balance.
             href, kind = a.get("href"), a.get("type")
             if href and kind in ("product", "variant"):
-                if href not in cache:
-                    cache[href] = None
-                    try:
-                        query = urllib.parse.urlencode({"filter": kind + "=" + href})
-                        reports = self.rows("report/stock/bystore?" + query)
-                        for row in reports:
-                            rh = row.get("meta", {}).get("href", "")
-                            if urllib.parse.urlsplit(rh).path != urllib.parse.urlsplit(href).path:
-                                continue
-                            for balance in row.get("stockByStore", []):
-                                if balance.get("name") == name:
-                                    stock, reserve = balance.get("stock"), balance.get("reserve")
-                                    if isinstance(stock, (int, float)) and isinstance(reserve, (int, float)):
-                                        cache[href] = stock - reserve
-                    except AppError:
-                        pass
-                if cache[href] is not None:
-                    item["stock"] = {"available": cache[href]}
+                key = ("stock", href)
+                if name in balances.get(key, {}):
+                    item["stock"] = {"available": balances[key][name]}
             enriched.append(item)
         return enriched
 
@@ -365,15 +456,24 @@ class Panel:
                 unknown.append(o.get("name", o.get("id")))
         return {"total": len(found), "missing": missing, "unknown": unknown}
 
-    def inspect(self, oid):
-        o = self.client.order(oid)
+    def inspect(self, oid, cache=None):
+        try:
+            with timed("Проверка заказа и связей"):
+                o = self.client.order(oid, cache) if isinstance(self.client, MoySklad) else self.client.order(oid)
+        except AppError as exc:
+            raise AppError("Проверка заказа и связанных отгрузок: " + str(exc)) from None
         if linked(o):
             raise AppError("Отгрузка уже существует")
-        positions = self.client.positions(oid)
+        try:
+            with timed("Позиции"):
+                positions = self.client.positions(oid)
+        except AppError as exc:
+            raise AppError("Получение позиций заказа: " + str(exc)) from None
         if not positions:
             raise AppError("В заказе нет позиций")
         if not self.client.demo:
-            positions = self.client.stock_positions(o, positions)
+            with timed("Остатки"):
+                positions = self.client.stock_positions(o, positions, cache)
             decision = stock_decision(positions, not bool(o.get("store")))
         else:
             decision = stock_decision(positions)
@@ -384,10 +484,10 @@ class Panel:
         ids = list(dict.fromkeys(data.get("ids", [])))
         if not ids or len(ids) > 100:
             raise AppError("Выберите от 1 до 100 заказов")
-        snapshots, rows = {}, []
+        snapshots, rows, cache = {}, [], {}
         for oid in ids:
             try:
-                o, positions, decision = self.inspect(oid)
+                o, positions, decision = self.inspect(oid, cache)
                 snapshots[oid] = fingerprint(o, positions)
                 rows.append({"id": oid, "name": o["name"], "stock": decision,
                              "action": "провести" if decision == "достаточно" else "черновик"})

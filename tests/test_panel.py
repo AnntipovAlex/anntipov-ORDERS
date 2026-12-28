@@ -97,6 +97,96 @@ class PanelTests(unittest.TestCase):
             moment_value("2026-02-31T12:00")
 
 class AdapterTests(unittest.TestCase):
+    def test_timing_labels_do_not_include_ids_or_query(self):
+        from app import endpoint_label
+        self.assertEqual(endpoint_label("entity/customerorder/private-id/positions?token=secret"),
+                         "entity/customerorder/positions")
+        self.assertEqual(endpoint_label("report/stock/bystore?filter=private"), "report/stock/bystore")
+
+    def test_timing_is_opt_in(self):
+        import io
+        import os
+        from contextlib import redirect_stderr
+        from unittest.mock import patch
+        from app import timed
+        output = io.StringIO()
+        with patch.dict(os.environ, {"MS_TIMINGS": "0"}), redirect_stderr(output):
+            with timed("test"):
+                pass
+        self.assertEqual(output.getvalue(), "")
+        with patch.dict(os.environ, {"MS_TIMINGS": "1"}), redirect_stderr(output):
+            with timed("test"):
+                pass
+        self.assertIn("[timing] test:", output.getvalue())
+
+    def test_preview_cache_reuses_agent_links_but_fresh_checks_do_not(self):
+        from app import BASE, MoySklad
+        c = MoySklad()
+        agent = BASE + "entity/counterparty/22222222-2222-2222-2222-222222222222"
+        ids = ["11111111-1111-1111-1111-111111111111", "33333333-3333-3333-3333-333333333333"]
+        calls = []
+        c.request = lambda path: {"agent": {"meta": {"href": agent}}}
+        c.rows = lambda path: calls.append(path) or []
+        cache = {}
+        for oid in ids:
+            c.order(oid, cache)
+        self.assertEqual(len(calls), 1)
+        c.order(ids[0])  # A write-time check must bypass the preview cache.
+        self.assertEqual(len(calls), 2)
+
+    def test_stock_cache_is_shared_across_stores_and_products(self):
+        from app import BASE, MoySklad
+        c = MoySklad()
+        stores = [{"name": n, "meta": {"href": n}} for n in ("A", "B")]
+        product = BASE + "entity/product/11111111-1111-1111-1111-111111111111"
+        positions = [{"quantity": 1, "assortment": {"meta": {"href": product, "type": "product"}}}]
+        calls = []
+        def rows(path):
+            calls.append(path)
+            if path == "entity/store":
+                return stores
+            return [{"meta": {"href": product}, "stockByStore": [
+                {"name": "A", "stock": 10, "reserve": 2},
+                {"name": "B", "stock": 4, "reserve": 1}]}]
+        c.rows = rows
+        cache = {}
+        a = c.stock_positions({"store": {"meta": {"href": "A"}}}, positions, cache)
+        b = c.stock_positions({"store": {"meta": {"href": "B"}}}, positions, cache)
+        self.assertEqual(a[0]["stock"]["available"], 8)
+        self.assertEqual(b[0]["stock"]["available"], 3)
+        self.assertEqual(len(calls), 2)
+        c.stock_positions({"store": {"meta": {"href": "A"}}}, positions)
+        self.assertEqual(len(calls), 4)
+
+    def test_order_links_use_agent_filter_and_match_exact_order(self):
+        from app import BASE, MoySklad
+        from urllib.parse import parse_qs, urlsplit
+        c = MoySklad()
+        oid = "11111111-1111-1111-1111-111111111111"
+        aid = "22222222-2222-2222-2222-222222222222"
+        agent = BASE + "entity/counterparty/" + aid
+        c.request = lambda path: {"agent": {"meta": {"href": agent}}}
+        def demands(path):
+            self.assertEqual(parse_qs(urlsplit(path).query)["filter"], ["agent=" + agent])
+            return [{"customerOrder": {"meta": {"href": BASE + "entity/customerorder/" + oid}}},
+                    {"customerOrder": {"meta": {"href": BASE + "entity/customerorder/other"}}}]
+        c.rows = demands
+        self.assertEqual(len(c.order(oid)["demands"]), 1)
+
+    def test_order_links_fail_closed_without_agent(self):
+        from app import MoySklad
+        c = MoySklad()
+        c.request = lambda path: {}
+        with self.assertRaises(AppError):
+            c.order("11111111-1111-1111-1111-111111111111")
+
+    def test_positive_shipped_sum_blocks_even_if_links_missing(self):
+        from app import BASE, MoySklad
+        c = MoySklad()
+        c.request = lambda path: {"agent": {"meta": {"href": BASE + "entity/counterparty/22222222-2222-2222-2222-222222222222"}}, "shippedSum": 10}
+        c.rows = lambda path: []
+        self.assertTrue(linked(c.order("11111111-1111-1111-1111-111111111111")))
+
     def test_optional_order_links_do_not_scan_all_demands(self):
         from app import MoySklad
         c = MoySklad()
