@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Подготовка отгрузок · МойСклад</title><link rel="stylesheet" href="/style.css"></head>
+<body><main>
+<header><div class="eyebrow">МойСклад / Заказы</div><h1>Подготовка отгрузок</h1>
+<p>Найдите заказы без отгрузок, проверьте остатки и подтвердите создание документов.</p>
+<div id="mode" class="badge">Подключение…</div></header>
+<section><h2>1. Параметры поиска</h2><div class="grid">
+<label>Поиск контрагента<input id="query" placeholder="Название контрагента"></label>
+<label>Контрагент<select id="agent"><option value="">Все контрагенты</option></select></label>
+<label>Статус заказа<select id="state"><option value="">Все статусы</option></select></label>
+<label>Плановая дата и время<input id="planned" type="datetime-local"></label>
+</div><p class="hint">Плановая дата необязательна. При заполнении поиск учитывает точную минуту.</p>
+<button id="search">Найти заказы</button></section>
+<section><h2>2. Заказы без отгрузок</h2><p id="count" class="hint">Выполните поиск.</p>
+<div id="orders"></div></section>
+<section><h2>3. Предпросмотр</h2><label>Дата и время отгрузки<input type="datetime-local" id="moment" required></label>
+<p class="hint">При дефиците или неподтверждённых остатках документ создаётся непроведённым.</p>
+<button id="preview" disabled>Проверить выбранные</button><div id="previewRows"></div>
+<button id="execute" disabled>Подтвердить создание</button></section>
+<section><h2>4. Отчёт</h2><div id="report" class="hint">Создание ещё не запускалось.</div></section>
+<div id="error" role="alert"></div>
+</main><script src="/app.js"></script></body></html>
