@@ -112,6 +112,8 @@ class MoySklad:
     def options(self, query):
         agents = self.request("entity/counterparty?" + urllib.parse.urlencode({"search": query, "limit": 100}))["rows"]
         states = self.request("entity/customerorder/metadata")["states"]
+        if isinstance(states, dict):
+            states = states.get("rows", [])
         return {"agents": [{"id": a["id"], "name": a["name"]} for a in agents],
                 "states": [{"id": s["id"], "name": s["name"]} for s in states]}
 
@@ -198,6 +200,15 @@ class MoySklad:
         allowed = ("organization", "agent", "store", "customerOrder", "positions", "vatEnabled",
                    "vatIncluded", "contract", "project", "description", "salesChannel", "rate")
         payload = {k: template[k] for k in allowed if k in template}
+        positions = payload.get("positions")
+        if isinstance(positions, dict):
+            positions = positions.get("rows")
+        if not isinstance(positions, list) or not positions:
+            raise AppError("Шаблон не содержит позиций. Создание остановлено")
+        payload["positions"] = [
+            {k: p[k] for k in ("quantity", "price", "discount", "vat", "vatEnabled", "assortment")
+             if k in p} for p in positions
+        ]
         payload["customerOrder"] = ref(order)
         payload["moment"] = moment
         payload["applicable"] = post
