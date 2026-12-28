@@ -30,16 +30,70 @@ let timer;
 $('query').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>options().catch(error),300)};
 options().catch(error);
 function clearSearch(){requestVersion++;missing=[];invalidate();$('orders').replaceChildren();$('count').textContent='Повторите поиск.';$('preview').disabled=true}
-for(const id of ['query','agent','state','planned','excludeAgent']) $(id).onchange=clearSearch;
+for(const id of ['query','agent','state','planned']) $(id).onchange=clearSearch;
 $('moment').onchange=invalidate;
 function line(parent, text, cls='') {
   const d=document.createElement('div');d.className='row '+cls;const s=document.createElement('span');s.textContent=text;d.append(s);parent.append(d);return d;
 }
 function selected(){return [...$('orders').querySelectorAll('input:checked')].map(e=>e.value)}
+// Counterparty filter with a removable value and two matching modes.
+let negative=true, chipValue='Интернет-магазин', menuVersion=0, filterTimer;
+function filterValue(){return ($('filterInput').value.trim()||chipValue).trim()}
+function renderChip(){
+  $('chipText').textContent=chipValue;
+  $('agentChip').hidden=!chipValue;
+  $('filterInput').placeholder=chipValue?'':'Введите название';
+}
+function closeMenu(){
+  menuVersion++;$('filterMenu').hidden=true;$('filterOpen').setAttribute('aria-expanded','false');
+}
+function chooseValue(value){
+  chipValue=value.trim();$('filterInput').value='';renderChip();closeMenu();clearSearch();
+}
+function renderOperator(){
+  $('operator').textContent=negative?'×':'•';
+  $('operator').classList.toggle('positive',!negative);
+  const title=negative?'Не содержит':'Содержит';
+  $('operatorText').textContent=title;$('operator').title=title;
+  $('operator').setAttribute('aria-label',title+'. Переключить режим');
+}
+$('operator').onclick=()=>{negative=!negative;renderOperator();closeMenu();clearSearch()};
+$('removeChip').onclick=()=>{chooseValue('');$('filterInput').focus()};
+async function showMenu(){
+  const q=$('filterInput').value.trim(), version=++menuVersion, menu=$('filterMenu');
+  menu.replaceChildren();menu.hidden=false;$('filterOpen').setAttribute('aria-expanded','true');
+  try{
+    const x=await api('options?q='+encodeURIComponent(q));
+    if(version!==menuVersion)return;
+    const values=[...new Set([...(q?[q]:[]),...x.agents.map(a=>a.name)])];
+    for(const value of values){
+      const b=document.createElement('button');b.type='button';b.textContent=value;
+      b.onmousedown=e=>e.preventDefault();b.onclick=()=>chooseValue(value);menu.append(b);
+    }
+    if(!values.length){const p=document.createElement('div');p.textContent='Нет вариантов';menu.append(p)}
+  }catch(e){if(version===menuVersion){closeMenu();error(e)}}
+}
+$('filterOpen').onclick=()=>{if($('filterMenu').hidden)showMenu();else closeMenu()};
+$('filterInput').oninput=()=>{
+  if(chipValue){chipValue='';renderChip()}
+  clearSearch();clearTimeout(filterTimer);filterTimer=setTimeout(showMenu,250);
+};
+$('filterInput').onkeydown=e=>{
+  if(e.key==='Enter'){e.preventDefault();chooseValue($('filterInput').value)}
+  if(e.key==='Escape')closeMenu();
+};
+$('agentFilter').addEventListener('focusout',()=>setTimeout(()=>{
+  if(!$('agentFilter').contains(document.activeElement)){
+    if($('filterInput').value.trim())chooseValue($('filterInput').value);
+    else closeMenu();
+  }
+},0));
+document.addEventListener('click',e=>{if(!$('agentFilter').contains(e.target))closeMenu()});
+renderChip();renderOperator();
 $('search').onclick=async()=>{
   clearSearch();error();const version=requestVersion;$('search').disabled=true;
   try{
-    const x=await api('search',{agent:$('agent').value,state:$('state').value,planned:$('planned').value,excludeAgent:$('excludeAgent').value});
+    const x=await api('search',{agent:$('agent').value,state:$('state').value,planned:$('planned').value,excludeAgent:negative?filterValue():'',agentContains:negative?'':filterValue()});
     if(version!==requestVersion)return;
     missing=x.missing;
     $('count').textContent='Найдено: '+x.total+' · Без отгрузок: '+missing.length+
