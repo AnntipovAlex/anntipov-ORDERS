@@ -25,6 +25,9 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(all_orders["total"], 4)
         self.assertEqual(filtered["total"], 3)
         self.assertEqual(partial["total"], 3)
+        included = self.panel.search({"agentContains": "МАГАЗИН"})
+        self.assertEqual(included["total"], 1)
+        self.assertEqual(included["missing"][0]["name"], "Заказ 4")
         self.assertNotIn("Заказ 4", [o["name"] for o in filtered["missing"]])
 
     def test_missing_relation_is_unknown(self):
