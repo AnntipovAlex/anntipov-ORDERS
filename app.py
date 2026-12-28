@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import time
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -12,7 +13,7 @@ import uuid
 from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -302,7 +303,8 @@ class Panel:
     def __init__(self, client, journal, allow_writes=False):
         self.client = client
         self.allow_writes = allow_writes or client.demo
-        self.db = sqlite3.connect(journal)
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(journal, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, result TEXT NOT NULL)")
         self.db.commit()
         self.previews = {}
@@ -405,6 +407,7 @@ class Panel:
 
 class Handler(BaseHTTPRequestHandler):
     panel = None
+    timeout = 20
 
     def reply(self, body, status=200, content_type="application/json; charset=utf-8"):
         payload = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
@@ -439,7 +442,9 @@ class Handler(BaseHTTPRequestHandler):
                        "/api/execute": self.panel.execute}
             if self.path not in actions:
                 return self.reply({"error": "Не найдено"}, 404)
-            self.reply(actions[self.path](data))
+            with self.panel.lock:
+                result = actions[self.path](data)
+            self.reply(result)
         except (AppError, ValueError, KeyError, TypeError) as exc:
             self.reply({"error": str(exc) if isinstance(exc, AppError) else "Некорректные данные"}, 400)
 
@@ -455,7 +460,7 @@ def main():
                           str(state / "live.sqlite" if args.live else ":memory:"),
                           os.environ.get("MS_ALLOW_WRITES") == "1")
     print("Откройте http://127.0.0.1:" + str(args.port), flush=True)
-    HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 
 
 if __name__ == "__main__":
