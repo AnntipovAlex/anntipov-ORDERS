@@ -30,7 +30,7 @@ let timer;
 $('query').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>options().catch(error),300)};
 options().catch(error);
 function clearSearch(){requestVersion++;missing=[];invalidate();$('orders').replaceChildren();$('count').textContent='Повторите поиск.';$('preview').disabled=true}
-for(const id of ['query','agent','state','planned']) $(id).onchange=clearSearch;
+for(const id of ['query','agent','state','planned','excludeAgent']) $(id).onchange=clearSearch;
 $('moment').onchange=invalidate;
 function line(parent, text, cls='') {
   const d=document.createElement('div');d.className='row '+cls;const s=document.createElement('span');s.textContent=text;d.append(s);parent.append(d);return d;
@@ -39,7 +39,7 @@ function selected(){return [...$('orders').querySelectorAll('input:checked')].ma
 $('search').onclick=async()=>{
   clearSearch();error();const version=requestVersion;$('search').disabled=true;
   try{
-    const x=await api('search',{agent:$('agent').value,state:$('state').value,planned:$('planned').value});
+    const x=await api('search',{agent:$('agent').value,state:$('state').value,planned:$('planned').value,excludeAgent:$('excludeAgent').value});
     if(version!==requestVersion)return;
     missing=x.missing;
     $('count').textContent='Найдено: '+x.total+' · Без отгрузок: '+missing.length+
