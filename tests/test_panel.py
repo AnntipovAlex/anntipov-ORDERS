@@ -258,10 +258,23 @@ class AdapterTests(unittest.TestCase):
                         "discount": 5, "assortment": {"meta": {"href": "product"}}}]}}
             return {"name": "shipment"}
         c.request = request
-        c.create({"meta": {"href": "order"}}, "2026-12-29 12:00:00.000", False)
-        self.assertEqual(calls[1][0], "entity/demand")
-        self.assertFalse(calls[1][1]["applicable"])
-        self.assertEqual(calls[1][1]["positions"][0]["discount"], 5)
+        address = "Москва, ул. Тверская, 1"
+        full_address = {"city": "Москва", "street": "Тверская", "house": "1"}
+        for post, fields, address_key, expected_address in (
+            (False, {"shipmentAddress": address, "shipmentAddressFull": {}}, "shipmentAddress", address),
+            (True, {"shipmentAddress": address, "shipmentAddressFull": full_address},
+             "shipmentAddressFull", full_address),
+        ):
+            with self.subTest(post=post):
+                order = {"meta": {"href": "order"}, "description": "СДЭК ПВЗ\nПозвонить заранее", **fields}
+                c.create(order, "2026-12-29 12:00:00.000", post)
+                path, payload, method = calls[-1]
+                self.assertEqual((path, method), ("entity/demand", "POST"))
+                self.assertEqual(payload["applicable"], post)
+                self.assertEqual(payload["positions"][0]["discount"], 5)
+                self.assertEqual(payload["description"], order["description"])
+                self.assertEqual(payload[address_key], expected_address)
+                self.assertEqual({"shipmentAddress", "shipmentAddressFull"} & payload.keys(), {address_key})
 
 
 if __name__ == "__main__":

@@ -333,6 +333,14 @@ class MoySklad:
         allowed = ("organization", "agent", "store", "customerOrder", "positions", "vatEnabled",
                    "vatIncluded", "contract", "project", "description", "salesChannel", "rate")
         payload = {k: template[k] for k in allowed if k in template}
+        if isinstance(order.get("description"), str):
+            payload["description"] = order["description"]
+        full_address = order.get("shipmentAddressFull")
+        if isinstance(full_address, dict) and any(full_address.values()):
+            payload["shipmentAddressFull"] = full_address
+        elif isinstance(order.get("shipmentAddress"), str):
+            payload["shipmentAddress"] = order["shipmentAddress"]
+
         positions = payload.get("positions")
         if isinstance(positions, dict):
             positions = positions.get("rows")
